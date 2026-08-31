@@ -14,7 +14,7 @@ Das WLAN-Kapitel basiert auf den drei Tab5-WiFi-Projekten
 `M5Tab5_WiFi_Diagnostics`, `M5Tab5_WiFi_TouchScanner` und
 `M5Tab5_WiFi_ScanBehaviorTest`.
 
-**Letzter eingearbeiteter Praxisstand:** 30. August 2026
+**Letzter eingearbeiteter Praxisstand:** 31. August 2026
 
 ---
 
@@ -677,6 +677,22 @@ Nach einer Recovery getrennt bestätigen:
 **Langzeitevidenz:** 34 Recoveries in 13,6 Stunden ohne CPU-Neustart; ein
 weiterer Lauf erkannte nach 54 Minuten und zwei Recoveries erneut Touch.
 
+**Empirischer Integrationsbefund (Audio-Probe, 31. August 2026):** Ein
+periodischer direkter Firmware-Read erzeugte nach realen Touches wiederholt
+Fehlbewertungen und daraufhin vollständige Treiber-Rebinds von jeweils etwa
+723 ms. Während einer Aufnahme wurden dadurch mehrere START-/STOP-Taps nicht
+erkannt. Ein Touch-only-Rückfalltest verarbeitete nach vollständigem
+Power-Cycle 28 aufeinanderfolgende Touches fehlerfrei; die Audio-Anwendung
+erkannte anschließend Auswahl, START und STOP jeweils mit einem Tap, nachdem
+der periodische Healthcheck deaktiviert worden war.
+
+Bis die Ursache dieser Abweichung zur positiven Langzeitevidenz isoliert ist,
+darf ein neuer integrierter Build den Firmware-Read nicht ungeprüft als
+periodische Recoveryquelle übernehmen. Zuerst Touch-only abnehmen, dann den
+Healthcheck als eigene Integrationsstufe zuschalten. Ein manueller,
+diagnostischer Touchreset ist für den betroffenen Build der begrenzte
+Fallback.
+
 ### 6.6 Lessons Learned
 
 | ID | Status | Lesson |
@@ -687,6 +703,7 @@ weiterer Lauf erkannte nach 54 Minuten und zwei Recoveries erneut Touch.
 | `TOUCH-04` | Verifiziert | ST7123 beim Boot unabhängig vom CPU-Reset zurücksetzen. |
 | `TOUCH-05` | Verifiziert | Recovery nur nach realem Liveness-Fehler ausführen. |
 | `TOUCH-06` | Verifiziert | Softwarebindung, I²C-Antwort und reale Koordinaten getrennt prüfen. |
+| `TOUCH-07` | Empirisch | Periodische Firmware-Reads in einem integrierten Audio-Build separat abnehmen; Fehlbewertungen mit langem Treiber-Rebind können reale Taps verschlucken. |
 
 ---
 
@@ -1139,6 +1156,7 @@ Dabei muss zwischen „kein Netz gefunden“, „Scan nicht ausführbar“ und
 | Touch-Koordinatenintervall | mindestens 20 ms | empirisch stabil |
 | Touch-Release-Fenster | etwa 30 ms | verifiziert im Projekt |
 | Touch-Healthcheck | 2 s | Langzeittest bestanden |
+| Touch-Healthcheck im Audio-Probe-Build | periodisch deaktiviert | empirisch; wiederholte 723-ms-Rebinds vermieden |
 | Touch-Boot-Wartefenster | bis etwa 700 ms | verifiziert im Projekt |
 | Audio-Arbeitsblock | 250 ms | verifiziert |
 | SD-Schreibblock | 16 KiB | WAV-Test bestanden |
@@ -1183,6 +1201,7 @@ Scheinsicherheit abzuleiten.
 | `OPEN-08` | WLAN | Ursache des versionsabhängigen Scanfehlers `-2` ist nicht isoliert. |
 | `OPEN-09` | WLAN | Verhalten über weitere Arduino-ESP32-, M5Unified- und Boardversionen fehlt. |
 | `OPEN-10` | WLAN | Reconnect-, Roaming-, WPA-Varianten und gleichzeitige WLAN-/SDIO-Belastung wurden nicht systematisch getestet. |
+| `OPEN-11` | Touch/Audio | Warum liefert der periodische ST7123-Firmware-Read im integrierten Audio-Probe-Build Fehlbewertungen, obwohl der Touch-only-Pfad stabil bleibt? |
 
 ### 17.2 Noch nicht durch diese Projekte untersucht
 
