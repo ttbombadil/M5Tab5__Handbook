@@ -98,7 +98,6 @@ Projektdokumentationen referenziert werden.
 |---|---|---|
 | ESP32-P4 und Arduino-Toolchain | Verifiziert | wiederholte Builds und Uploads |
 | Boot und Reset | Verifiziert / Versionsabhängig | CPU-, Panel- und Touch-Reset untersucht |
-| Versorgung/Brownout | Empirisch / Offen | Brownout beobachtet, elektrische Ursache nicht isoliert |
 | Display | Verifiziert / Versionsabhängig | Vollbild, Teilupdates und Panel-Recovery getestet |
 | Touch/ST7123 | Verifiziert / Empirisch | Kurz-, Langzeit- und Recoverytests |
 | Mikrofon | Verifiziert | Stereoaufnahme bis 30 s |
@@ -128,7 +127,6 @@ Subsystemen.
 | `enabled`/`driver=present` als Liveness werten | ST7123 antwortete trotzdem nicht | Firmware-Register über I²C prüfen | Verifiziert |
 | Mehrere konkurrierende Touch-Lesewege | Fehlerursache nicht mehr eindeutig isolierbar | ein M5Unified-Touch-Owner | Verifiziert |
 | Audioaufnahme aktiv abwarten | Stop-Touch blieb ohne Wirkung | Aufnahme in 250-ms-Serviceblöcken | Verifiziert |
-| Leise Aufnahme als Pegelreserveproblem werten | falsche Warnung in ruhiger Umgebung | Pegelreserve nur aus Near-Full-Scale/Clipping ableiten | Verifiziert |
 | Kartenstatus nur aus aktivem Mount ableiten | Entfernen konnte verborgen bleiben | kontrollierter Idle-Remount | Empirisch |
 
 ---
@@ -225,6 +223,90 @@ prüfen und danach die IntelliSense-Datenbank zurücksetzen:
 Cmd+Shift+P → C/C++: Reset IntelliSense Database
 ```
 
+#### 2.3.1 Bewährte `c_cpp_properties.json` für den Tab5
+
+Für den Tab5 reicht eine generische Desktop-GCC-Konfiguration nicht aus. Der
+Arduino-Core für den ESP32-P4 verwendet den RISC-V-Compiler
+`riscv32-esp-elf-g++`. `compilerPath` muss deshalb auf den tatsächlich
+installierten Compiler zeigen. Dieser Pfad ist installations- und
+versionsabhängig; auf dem verifizierten Mac-Aufbau lag er unter:
+
+```text
+~/Library/Arduino15/packages/esp32/tools/esp-rv32/2601/bin/riscv32-esp-elf-g++
+```
+
+Die Konfiguration muss mindestens diese Include-Bereiche abdecken:
+
+| Bereich | Zweck |
+|---|---|
+| Sketch- und Projektverzeichnisse | Eigene `.ino`-, `.h`- und Quellcodedateien |
+| `M5Unified/src` und `M5GFX/src` | Display, Touch, Audio und M5-Hardwareabstraktion |
+| ESP32-Core und `variants/m5stack_tab5` | Arduino-API und Tab5-Pin-/Boarddefinitionen |
+| `libraries/FS/src` und `libraries/SD_MMC/src` | Dateisystem und microSD |
+| `esp32p4_es-libs/*/include` und `qio_qspi/include` | ESP32-P4-SDK-Header |
+| RISC-V-Standardinclude-Verzeichnisse | C/C++-Standardbibliothek und Compiler-Header |
+| `M5Tab5_Digifant_Analyzer/src/esp_usb_host_fork` | lokaler USB-Host-Fork, falls vom Sketch verwendet |
+
+Für das Tab5-Board haben sich außerdem folgende Einstellungen bewährt:
+
+```json
+{
+    "name": "Arduino Tab5",
+    "compilerPath": "${env:HOME}/Library/Arduino15/packages/esp32/tools/esp-rv32/2601/bin/riscv32-esp-elf-g++",
+    "intelliSenseMode": "gcc-x64",
+    "forcedInclude": [
+        "${env:HOME}/Library/Arduino15/packages/esp32/hardware/esp32/3.3.11/cores/esp32/Arduino.h"
+    ],
+    "cStandard": "c11",
+    "cppStandard": "c++17",
+    "defines": [
+        "F_CPU=360000000L",
+        "ARDUINO=10607",
+        "ARDUINO_M5STACK_TAB5",
+        "ARDUINO_ARCH_ESP32",
+        "ARDUINO_BOARD=\"M5STACK_TAB5\"",
+        "ARDUINO_VARIANT=\"m5stack_tab5\"",
+        "ESP_PLATFORM",
+        "CONFIG_IDF_TARGET_ESP32P4",
+        "ESP32P4",
+        "BOARD_HAS_PSRAM",
+        "ARDUINO_USB_MODE=1",
+        "ARDUINO_USB_CDC_ON_BOOT=1"
+    ]
+}
+```
+
+Der Ausschnitt ist kein vollständiger Ersatz für `includePath`: Die oben
+genannten Projekt-, Bibliotheks-, Core-, SDK- und Compilerverzeichnisse müssen
+zusätzlich eingetragen werden. Die Werte für `F_CPU`, Core-Version, FQBN und
+USB-Optionen sollten aus der tatsächlich verwendeten Arduino-Konfiguration
+übernommen werden. Bei einem Wechsel von Core, Boardprofil oder
+Partition-/USB-Optionen sind sie erneut zu prüfen.
+
+Die Arduino-Erweiterung bzw. ein Build kann eine zweite Konfiguration mit dem
+Namen `Arduino` erzeugen. Das ist nützlich, um die vom Build ermittelten
+Include-Pfade und Defines zu übernehmen, führt aber leicht zu Verwirrung:
+VS Code verwendet immer nur die aktuell ausgewählte Konfiguration. Für die
+tägliche Arbeit sollte deshalb eine eindeutig benannte Konfiguration wie
+`Arduino Tab5` aktiv sein. Eine automatisch erzeugte Konfiguration mit festen
+`/Users/...`-Pfaden ist nicht portabel und sollte entweder bereinigt oder nur
+als Referenz für die manuell gepflegte Konfiguration verwendet werden.
+
+**Praktische Diagnose bei roten Wellenlinien:**
+
+1. Unten in VS Code die aktive C/C++-Konfiguration auf `Arduino Tab5` stellen.
+2. Prüfen, ob `compilerPath` und die Core-Version auf dem Rechner existieren.
+3. Fehlt ein Header, den zugehörigen Include-Pfad aus dem Arduino-Compile-Log
+   bzw. der installierten `flags/includes`-Datei ergänzen.
+4. Erst danach die IntelliSense-Datenbank zurücksetzen.
+
+Wichtig ist die Trennung zwischen Editor und Build: IntelliSense kann nach
+einer falschen Konfiguration fehlerfrei aussehen oder rote Wellenlinien
+anzeigen, obwohl der Arduino-Build funktioniert. Umgekehrt beweist ein
+erfolgreicher IntelliSense-Lauf nicht, dass FQBN, Libraries und Compiler beim
+echten Build zusammenpassen. Maßgeblich bleibt daher ein echter Compile-Test
+mit demselben FQBN wie beim Upload.
+
 ### 2.4 Lessons Learned
 
 | ID | Status | Lesson |
@@ -235,6 +317,10 @@ Cmd+Shift+P → C/C++: Reset IntelliSense Database
 | `PLAT-04` | Empirisch | VS Code als Workspace öffnen; die Arduino-Extension kann Libraries trotz `arduino.sketchbookPath` weiterhin unter `~/Documents/Arduino/libraries` erwarten. |
 | `PLAT-05` | Versionsabhängig | ESP32-IntelliSense-Include-Pfade nach jedem Core-/SDK-Update aus den installierten Compiler-Flags neu ableiten. |
 | `PLAT-06` | Verifiziert im Workflow | Bei einem fehlschlagenden Extension-Upload `arduino-cli compile --upload` mit explizitem FQBN, Port, Library- und Build-Pfad verwenden. |
+| `PLAT-07` | Verifiziert im Workflow | Für ESP32-P4 den RISC-V-Compiler `riscv32-esp-elf-g++` verwenden; ein generischer Host-GCC liefert irreführende IntelliSense-Fehler. |
+| `PLAT-08` | Verifiziert im Workflow | `Arduino.h` als `forcedInclude` und die Tab5-/ESP32-P4-Defines setzen, damit Arduino-API und Boardtypen im Editor korrekt aufgelöst werden. |
+| `PLAT-09` | Empirisch | Eine automatisch erzeugte zweite `Arduino`-Konfiguration kann die aktive Auswahl verschleiern; eine eindeutig benannte Tab5-Konfiguration aktiv halten. |
+| `PLAT-10` | Versionsabhängig | Absolute Include-Pfade aus der Buildumgebung nicht ungeprüft als portable Projektkonfiguration behandeln; bei Core-Updates regenerieren oder aktualisieren. |
 
 ### 2.5 WLAN-Softwarepfad
 
